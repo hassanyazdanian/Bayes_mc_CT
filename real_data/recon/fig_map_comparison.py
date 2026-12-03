@@ -117,6 +117,22 @@ def prior_display_vmax(data: Dict, scen_key: str, ch: str, q: float = 99.5) -> f
             vmaxes.append(image_display_vmax(np.clip(img, 0, None), q=q))
     return max(vmaxes) if vmaxes else 1.0
 
+SIGNED_CHANNELS = {"mu","eps"}   # channels shown with their negative values; add "eps" if wanted
+
+
+def image_display_vmin(img: np.ndarray, q: float = 0.5) -> float:
+    """Robust display lower limit, never above 0."""
+    return min(float(np.percentile(img, q)), 0.0)
+
+
+def prior_display_vmin(data: Dict, scen_key: str, ch: str, q: float = 0.5) -> float:
+    """Shared lower limit for TV and JTV, as prior_display_vmax does for the upper one."""
+    vmins = []
+    for method in ("TV", "JTV"):
+        img = data.get(f"{scen_key}_{method}", {}).get(ch)
+        if img is not None:
+            vmins.append(image_display_vmin(img[BBOX], q=q))
+    return min(vmins) if vmins else 0.0
 
 def MAP_comparison() -> None:
     data = load_data()
@@ -200,7 +216,8 @@ def MAP_comparison() -> None:
                     )
 
                     vmax = 1.0
-
+                    vmin = 0.0
+                    
                     sm = ScalarMappable(
                         norm=Normalize(vmin=0.0, vmax=vmax),
                         cmap="gray",
@@ -208,24 +225,27 @@ def MAP_comparison() -> None:
                     sm.set_array([])
 
                 else:
-                    img_disp = np.clip(img, 0, None)
+                    signed = ch in SIGNED_CHANNELS
+                    img_disp = img if signed else np.clip(img, 0, None)
 
                     vmax = (image_display_vmax(img_disp, q=99.5) if method == "FBP"
                             else prior_display_vmax(data, scen_key, ch, q=99.5))
+                    if signed:
+                        vmin = (image_display_vmin(img[BBOX]) if method == "FBP"
+                                else prior_display_vmin(data, scen_key, ch))
+                    else:
+                        vmin = 0.0
 
                     ax.imshow(
                         img_disp[BBOX],
                         cmap="gray",
                         origin="lower",
-                        vmin=0.0,
+                        vmin=vmin,
                         vmax=vmax,
                     )
 
                     sm = ScalarMappable(
-                        norm=Normalize(
-                            vmin=0.0,
-                            vmax=vmax,
-                        ),
+                        norm=Normalize(vmin=vmin, vmax=vmax),
                         cmap="gray",
                     )
                     sm.set_array([])
@@ -254,9 +274,10 @@ def MAP_comparison() -> None:
                     orientation="horizontal",
                 )
 
-                cbar.set_ticks(
-                    np.linspace(0.0, vmax, 3)
-                )
+                if vmin < 0.0:
+                    cbar.set_ticks([vmin, 0.0, vmax])   # marks the water level
+                else:
+                    cbar.set_ticks(np.linspace(0.0, vmax, 3))
 
                 cbar.ax.xaxis.set_major_formatter(
                     FormatStrFormatter("%.2f")
