@@ -262,6 +262,26 @@ def make_uq_comparison_figure(
 ) -> None:
     data = load_posterior_stats(uq_root)
     ranges = channel_quantity_ranges(data)
+    
+    
+    SIGNED_CHANNELS = {"mu", "eps"}   # same as the MAP figure
+
+
+    def mean_display_vmin(data, ch, q=0.5):
+        """Shared lower limit of the posterior mean over all scenarios and priors."""
+        vals = []
+        for s in data:
+            for p, _ in PRIORS:
+                img = data[s].get(p, {}).get(f"{ch}_mean")
+                if img is not None:
+                    vals.append(float(np.percentile(img[BBOX], q)))
+        return min(min(vals), 0.0) if vals else 0.0
+    
+    
+    vmins = {ch: (mean_display_vmin(data, ch) if ch in SIGNED_CHANNELS else 0.0)
+             for ch, _ in CHANNELS}
+    
+    
     uq_root.mkdir(parents=True, exist_ok=True)
 
     fig_width = 7.1
@@ -326,14 +346,16 @@ def make_uq_comparison_figure(
 
                 img = data[scen_key][prior_key][f"{ch}_{qty}"]
                 vmax = ranges[ch][qty]
+                vmin = vmins[ch] if qty == "mean" else 0.0
                 cmap = CMAPS[qty]
-                disp = np.clip(img, 0, None) if qty == "mean" else img
-
+                clip = qty == "mean" and ch not in SIGNED_CHANNELS
+                disp = np.clip(img, 0, None) if clip else img
+                
                 ax.imshow(
                     disp[BBOX],
                     cmap=cmap,
                     origin="lower",
-                    vmin=0.0,
+                    vmin=vmin,
                     vmax=vmax,
                 )
 
@@ -350,11 +372,11 @@ def make_uq_comparison_figure(
                     )
 
                 if draw_cbar:
-                    sm = ScalarMappable(norm=Normalize(vmin=0.0, vmax=vmax), cmap=cmap)
+                    sm = ScalarMappable(norm=Normalize(vmin=vmin, vmax=vmax), cmap=cmap)
                     sm.set_array([])
-
+                    
                     cbar = fig.colorbar(sm, cax=cax, orientation="horizontal")
-                    cbar.set_ticks([0.0, vmax])
+                    cbar.set_ticks([vmin, 0.0, vmax] if vmin < 0.0 else [0.0, vmax])
                     if ch == "delta":
                         cbar.ax.xaxis.set_major_formatter(FormatStrFormatter("%.4f"))
                     else:
